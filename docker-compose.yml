@@ -1,0 +1,60 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: babchu_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-babchu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-babchu371634}
+      POSTGRES_DB: ${POSTGRES_DB:-babchu_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    container_name: babchu_redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:1.18.0
+    container_name: babchu_pgbouncer
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "6432:6432"
+    command: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - ./infra/pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./infra/pgbouncer/users.txt:/etc/pgbouncer/userlist.txt:ro
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: babchu_app
+    depends_on:
+      - pgbouncer
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@pgbouncer:6432/${POSTGRES_DB:-babchu_db}
+      MIGRATION_DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@db:5432/${POSTGRES_DB:-babchu_db}
+      REDIS_URL: redis://redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    volumes:
+      - ./app:/app
+    restart: unless-stopped
+
+volumes:
+  db_data:

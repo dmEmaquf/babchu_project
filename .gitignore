@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+
+# Env
+.env
+.env.*
+.venv/
+venv/
+
+# Node/Frontend
+node_modules/
+
+# OS/IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Docker/Build
+*.log
+*.pid
+dist/
+build/
+
+# DB/Backups
+*.sql
+*.sql.gz
+
+# Alembic cache
+alembic/__pycache__/
