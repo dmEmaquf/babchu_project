@@ -1,8 +1,8 @@
 # app/api/routers/user.py
 # ─────────────────────────────────────────────────────────
 # 사용자 관련 라우터 (표준)
-# - GET  /user/ping      : 라우터 등록/동작 확인
-# - GET  /user/db-ping   : SQLAlchemy 세션으로 DB 핑(연결 확인)
+# - GET  /user/ping    : 라우터 등록/동작 확인
+# - GET  /user/db-ping : SQLAlchemy 세션으로 DB 핑(연결 확인)
 #
 # 의존성:
 #   - app.database.get_db : 중앙에서 세션 주입 (세션 수명/정책 일원화)

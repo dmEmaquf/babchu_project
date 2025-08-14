@@ -41,4 +41,5 @@ def recommend_by_query(
         {"qvec": query_vec, "k": k},
     ).mappings().all()
 
+    # 3) 결과 반환
     return {"query": q, "count": len(rows), "items": [dict(r) for r in rows]}
