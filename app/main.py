@@ -6,13 +6,13 @@
 #   - (WORKDIR=app 기준) uvicorn main:app      --host 0.0.0.0 --port 8000 --reload
 #
 # 주요 엔드포인트:
-#   - GET /                : 루트 확인
-#   - GET /health, /healthz: 헬스 체크(200 OK 기대)
-#   - GET /db-test         : DATABASE_URL(PostgreSQL, 보통 PgBouncer 경유) 실접속 테스트
+#   - GET /                 : 루트 확인
+#   - GET /health, /healthz : 헬스 체크(health 라우터에 위임)
+#   - GET /db-test          : DATABASE_URL(PostgreSQL, 보통 PgBouncer 경유) 실접속 테스트
 #
-# 라우터 자동 등록:
-#   - 신규 레이아웃: api/routers/{user,recommend}.py  (권장)
-#   - 구 레이아웃  : routers/{user_router}.py         (하위호환)
+# 라우터 포함 정책:
+#   - 표준 경로만 사용: app.api.routers.{health,user,recommend}
+#   - recommend 라우터는 파일이 아직 없을 수 있으므로 "있으면 포함, 없으면 경고"로 처리
 #
 # 참고:
 #   - DATABASE_URL: 앱 런타임용(PostgreSQL, PgBouncer 경유 권장)
@@ -23,7 +23,6 @@ from __future__ import annotations
 import logging
 import os
 import urllib.parse as up
-from importlib import import_module
 from typing import Optional
 
 import psycopg2
@@ -55,13 +54,38 @@ if not DATABASE_URL:
     logger.warning("환경변수 DATABASE_URL이 설정되지 않았습니다. /db-test 호출 시 500을 반환합니다.")
 
 # ─────────────────────────────────────────────────────────
+# 라우터 포함 (표준 경로만 사용)
+# - health, user 는 필수 → 즉시 import 후 include
+# - recommend 는 선택 → 있으면 include, 없으면 경고만 남김(앱 기동은 계속)
+from app.api.routers.health import router as health_router
+from app.api.routers.user import router as user_router
+
+app.include_router(health_router, prefix="", tags=["health"])
+app.include_router(user_router, prefix="/user", tags=["user"])
+
+try:
+    from app.api.routers.recommend import router as recommend_router  # 선택 라우터
+    app.include_router(recommend_router, prefix="/api/v1/recommend", tags=["recommend"])
+    logger.info("Router 등록: app.api.routers.recommend (prefix=/api/v1/recommend)")
+except Exception as e:
+    logger.warning("recommend 라우터를 불러오지 못했습니다(선택 기능). 원인: %s", e)
+
+# ─────────────────────────────────────────────────────────
+# 루트 핸들러
+@app.get("/", tags=["system"])
+def read_root():
+    return {"message": "Hello from Babchu server!"}
+
+# (헬스 엔드포인트는 health 라우터가 제공: /health, /healthz, /ready)
+
+# ─────────────────────────────────────────────────────────
 # 유틸: DSN 마스킹(비밀번호 숨김)
 def _mask_dsn(url: Optional[str]) -> str:
     """표시 목적으로 DB DSN에서 비밀번호만 마스킹합니다."""
     if not url:
         return ""
     try:
-        # sqlalchemy 스타일 접두사도 대응: postgresql+psycopg2:// → postgresql://
+        # SQLAlchemy 스타일 접두사도 대응: postgresql+psycopg2:// → postgresql://
         parsed = up.urlparse(url.replace("postgresql+psycopg2://", "postgresql://"))
         netloc = parsed.netloc
         if "@" in netloc and ":" in netloc.split("@")[0]:
@@ -76,59 +100,6 @@ def _mask_dsn(url: Optional[str]) -> str:
         return "postgresql+psycopg2://***:****@***:5432/***"
 
 # ─────────────────────────────────────────────────────────
-# 라우터 자동 포함(신규/구 레이아웃 모두 시도)
-def _try_include_router(
-    dotted_path: str,
-    *,
-    attr: str = "router",
-    prefix: str = "",
-    tags: Optional[list[str]] = None,
-) -> bool:
-    """모듈 경로에서 FastAPI Router를 찾아 앱에 포함. 실패 시 False."""
-    try:
-        module = import_module(dotted_path)
-        router = getattr(module, attr)
-        app.include_router(router, prefix=prefix, tags=tags)
-        logger.info("Router 등록: %s (prefix=%s)", dotted_path, prefix)
-        return True
-    except Exception as e:
-        logger.debug("Router 등록 건너뜀: %s (%s)", dotted_path, e)
-        return False
-
-def _register_routers() -> None:
-    # 권장(신규) 경로 우선
-    any_ok = False
-    any_ok |= _try_include_router("api.routers.user", prefix="/user", tags=["user"])
-    any_ok |= _try_include_router("api.routers.recommend", prefix="/api/v1/recommend", tags=["recommend"])
-
-    # 레포 루트에서 실행하는 경우(uvicorn app.main:app) 대비 절대 경로도 시도
-    any_ok |= _try_include_router("app.api.routers.user", prefix="/user", tags=["user"])
-    any_ok |= _try_include_router("app.api.routers.recommend", prefix="/api/v1/recommend", tags=["recommend"])
-
-    # 구 레이아웃 하위호환
-    any_ok |= _try_include_router("routers.user_router", prefix="/user", tags=["user"])
-
-    if not any_ok:
-        logger.warning("등록할 라우터를 찾지 못했습니다. (api/routers/* 또는 routers/* 확인 요망)")
-
-_register_routers()
-
-# ─────────────────────────────────────────────────────────
-# 루트 & 헬스체크
-@app.get("/", tags=["system"])
-def read_root():
-    return {"message": "Hello from Babchu server!"}
-
-@app.get("/health", tags=["system"])
-def health():
-    return {"status": "ok"}
-
-@app.get("/healthz", tags=["system"])
-def healthz():
-    """쿠버네티스/리버스프록시 등에서 표준적으로 사용하는 헬스 엔드포인트."""
-    return {"ok": True, "service": "babchu-api"}
-
-# ─────────────────────────────────────────────────────────
 # DB 연결 테스트 (PgBouncer 경유 권장)
 @app.get("/db-test", tags=["system"])
 def test_db():
@@ -140,7 +111,7 @@ def test_db():
     if not DATABASE_URL:
         raise HTTPException(status_code=500, detail="DATABASE_URL이 설정되지 않았습니다.")
 
-    # sqlalchemy 접두사(+psycopg2)를 psycopg2용으로 치환
+    # SQLAlchemy 접두사(+psycopg2)를 psycopg2용으로 치환
     url = DATABASE_URL.replace("postgresql+psycopg2://", "postgresql://")
     up.uses_netloc.append("postgresql")
     parsed = up.urlparse(url)
