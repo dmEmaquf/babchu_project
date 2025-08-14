@@ -68,9 +68,9 @@ services:
 
   # ───────────────────────────────────────────────────────
   # 4) App (FastAPI)
-  #    - uvicorn 타깃: app.main:app (리팩터링 반영)
-  #    - DATABASE_URL: PgBouncer 경유
-  #    - MIGRATION_DATABASE_URL: DB 직결
+  #    - 핵심 수정: uvicorn 타깃을 `main:app`으로 변경 (import 경로 문제 해결)
+  #    - working_dir 명시: /app (소스 마운트 위치와 일치)
+  #    - DATABASE_URL: PgBouncer 경유 / MIGRATION_DATABASE_URL: DB 직결
   #    - UID/GID 지정: 호스트 계정으로 프로세스 실행 → 권한/캐시 이슈 방지
   #    - PYTHONDONTWRITEBYTECODE=1: 바이트코드 파일(.pyc) 생성 억제 → __pycache__ 최소화
   # ───────────────────────────────────────────────────────
@@ -81,15 +81,16 @@ services:
     container_name: babchu_app
     depends_on:
       - pgbouncer
-    user: "${UID:-1000}:${GID:-1000}"   # ← 호스트 UID/GID로 실행(권한 이슈 예방)
+    working_dir: /app                       # ← 작업 디렉터리를 /app 으로 고정
+    user: "${UID:-1000}:${GID:-1000}"       # ← 호스트 UID/GID로 실행(권한 이슈 예방)
     environment:
       # ⚠️ 콜론(:) 포함 DSN은 YAML에서 따옴표로 감싸는 게 안전
       DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@pgbouncer:6432/${POSTGRES_DB:-babchu_db}"
       MIGRATION_DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@db:5432/${POSTGRES_DB:-babchu_db}"
       REDIS_URL: "redis://redis:6379/0"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      PYTHONDONTWRITEBYTECODE: "1"      # ← __pycache__ 생성 억제(선택적)
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      PYTHONDONTWRITEBYTECODE: "1"          # __pycache__ 최소화(선택)
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload   # ← 여기 변경!
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
