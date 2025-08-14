@@ -34,3 +34,6 @@ alembic/__pycache__/
 
 # allow env template
 !.env.example
+
+# local reports
+backend_report_*.txt
