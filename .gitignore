@@ -31,3 +31,6 @@ build/
 
 # Alembic cache
 alembic/__pycache__/
+
+# allow env template
+!.env.example
