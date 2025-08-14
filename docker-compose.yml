@@ -68,7 +68,7 @@ services:
 
   # ───────────────────────────────────────────────────────
   # 4) App (FastAPI)
-  #    - 핵심 수정: uvicorn 타깃을 `main:app`으로 변경 (import 경로 문제 해결)
+  #    - 핵심: uvicorn 타깃을 `main:app`으로 사용 (import 경로 문제 해결)
   #    - working_dir 명시: /app (소스 마운트 위치와 일치)
   #    - DATABASE_URL: PgBouncer 경유 / MIGRATION_DATABASE_URL: DB 직결
   #    - UID/GID 지정: 호스트 계정으로 프로세스 실행 → 권한/캐시 이슈 방지
@@ -90,7 +90,7 @@ services:
       REDIS_URL: "redis://redis:6379/0"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       PYTHONDONTWRITEBYTECODE: "1"          # __pycache__ 최소화(선택)
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload   # ← 여기 변경!
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload   # ← 여기 중요!
     ports:
       - "${APP_PORT:-8000}:8000"
     volumes:
