@@ -13,8 +13,6 @@
 #        echo "GID=$(id -g)" >> .env
 #   3) 필요 시 OPENAI_API_KEY 등도 .env로 관리
 #
-version: "3.9"
-
 services:
   # ───────────────────────────────────────────────────────
   # 1) PostgreSQL (pgvector 포함)
