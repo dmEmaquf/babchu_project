@@ -37,3 +37,7 @@ alembic/__pycache__/
 
 # local reports
 backend_report_*.txt
+
+# local reports
+reports/*
+!reports/README.md
