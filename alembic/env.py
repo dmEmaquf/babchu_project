@@ -1,49 +1,59 @@
 # alembic/env.py
 # ─────────────────────────────────────────────────────────
 # 목적:
-#  - alembic.ini의 sqlalchemy.url 대신 "환경변수"로 DB URL을 읽습니다.
+#  - alembic.ini의 sqlalchemy.url 대신 환경변수로 DB URL을 읽습니다.
 #  - 우선순위: DATABASE_URL → MIGRATION_DATABASE_URL
-#    (마이그 시 PgBouncer 이슈가 있으면 MIGRATION_DATABASE_URL만으로도 동작)
-#  - 레포 루트 및 /app 경로를 sys.path에 추가해 모듈 import 안정화
+#  - 레포 루트 및 <repo>/app를 sys.path에 추가해 모듈 import 안정화.
+#  - target_metadata는 Base.metadata **하나만** 유지합니다.
 #
 # 사용 팁:
-#  - 런타임: DATABASE_URL=...@pgbouncer:6432/...
-#  - 마이그 : MIGRATION_DATABASE_URL=...@db:5432/...
-#  - 둘 다 없으면 에러.
-#  - 컨테이너 내부에서 alembic을 실행하려면, 이미지/볼륨에 alembic 폴더가 있어야 합니다.
+#  - 런타임:  DATABASE_URL=...@pgbouncer:6432/...
+#  - 마이그:  MIGRATION_DATABASE_URL=...@db:5432/...
+#  - 둘 다 없으면 에러가 납니다.
+#  - 일반적으로 **호스트에서 레포 루트 기준**으로 `alembic upgrade head` 실행을 권장합니다.
+#    (현재 컨테이너는 /app만 마운트되어 있으므로 컨테이너 내부 실행은 별도 구성 필요)
 
 from __future__ import annotations
 
 import os
 import sys
+from logging import getLogger
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import Connection
 
+logger = getLogger("alembic.env")
+
 # ── Alembic 기본 설정/로깅 ─────────────────────────────────
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# ── sys.path 보정: 레포 루트와 /app 추가 ───────────────────
+# ── sys.path 보정: 레포 루트와 <repo>/app 추가 ─────────────
 # env.py 위치: <repo>/alembic/env.py
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # <repo>
 APP_DIR   = os.path.join(REPO_ROOT, "app")                                # <repo>/app
-
 for p in (REPO_ROOT, APP_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 
 # ── 모델 메타데이터 로드 (autogenerate 시 필요) ─────────────
+#    우선 'db.models.base'를 시도하고, 실패 시 'app.db.models.base'를 시도합니다.
 try:
-    # 통일된 Base 사용(중복 선언 금지)
-    from db.models.base import Base  # app/db/models/base.py
-    target_metadata = Base.metadata
-except Exception:
-    # autogenerate를 쓰지 않으면 None도 무방
-    target_metadata = None
+    from db.models.base import Base  # app/db/models/base.py (권장 임포트 경로)
+    logger.info("Loaded Base from db.models.base")
+except Exception as e1:
+    try:
+        from app.db.models.base import Base  # 일부 실행 컨텍스트 호환
+        logger.info("Loaded Base from app.db.models.base")
+    except Exception as e2:
+        logger.error("Failed to import Base: %s / %s", e1, e2)
+        raise
+
+# ✅ 반드시 하나만 유지 (이중 정의 금지)
+target_metadata = Base.metadata
 
 # ── 핵심: 환경변수에서 DB URL 읽기(우선순위 적용) ───────────
 def get_database_url() -> str:
@@ -81,7 +91,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """
     온라인 모드: 실제 DB에 연결해서 마이그레이션 실행.
-    풀은 Alembic 단계에선 불필요하므로 NullPool 사용.
+    Alembic 단계에서는 풀 이점이 크지 않으므로 NullPool 사용.
     """
     db_url = get_database_url()
     connectable = create_engine(
@@ -89,7 +99,6 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
         future=True,
     )
-
     with connectable.connect() as connection:  # type: Connection
         context.configure(
             connection=connection,

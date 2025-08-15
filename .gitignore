@@ -35,9 +35,15 @@ alembic/__pycache__/
 # allow env template
 !.env.example
 
-# local reports
+# local reports (legacy 단일 파일 패턴)
 backend_report_*.txt
 
-# local reports
+# local reports (리포트 폴더 무시, README만 허용)
 reports/*
 !reports/README.md
+
+# PgBouncer backups (추가)
+infra/pgbouncer/users.txt.bak.*
+
+# Reports .txt 개별 무시(선택/중복 가능)
+reports/*.txt

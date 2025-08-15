@@ -1,46 +1,27 @@
 # docker-compose.yml
-# ─────────────────────────────────────────────────────────
-# Compose v2 기준 서비스 묶음:
-# - db: PostgreSQL (pgvector 포함 이미지)
-# - redis: 캐시
-# - pgbouncer: DB 커넥션 풀러
-# - app: FastAPI 애플리케이션
-#
-# 사전 준비(권장):
-#   1) .env에 민감/환경 값을 넣고 레포에는 커밋하지 마세요.
-#   2) __pycache__ 권한 이슈 방지를 위해 .env 에 UID/GID 추가:
-#        echo "UID=$(id -u)" >> .env
-#        echo "GID=$(id -g)" >> .env
-#   3) 필요 시 OPENAI_API_KEY 등도 .env로 관리
-#
+# ---------------------------------------------------------
+# 서비스: db (pgvector), redis, pgbouncer, app (FastAPI)
+# 비밀번호/포트 등 민감값은 .env에서만 관리하세요(기본값 제거).
+
 services:
-  # ───────────────────────────────────────────────────────
-  # 1) PostgreSQL (pgvector 포함)
-  # ───────────────────────────────────────────────────────
   db:
     image: pgvector/pgvector:pg16
     container_name: babchu_postgres
     environment:
-      # 실제 값은 .env 에서 주입 (레포에는 .env 커밋 금지)
-      POSTGRES_USER: ${POSTGRES_USER:-babchu}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-babchu371634}
-      POSTGRES_DB: ${POSTGRES_DB:-babchu_db}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      # 개발 편의상 외부 노출(운영은 내부 네트워크만 써도 됨)
       - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      # DB 준비 상태 확인
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 6
     restart: unless-stopped
 
-  # ───────────────────────────────────────────────────────
-  # 2) Redis
-  # ───────────────────────────────────────────────────────
   redis:
     image: redis:7
     container_name: babchu_redis
@@ -48,10 +29,6 @@ services:
       - "6379:6379"
     restart: unless-stopped
 
-  # ───────────────────────────────────────────────────────
-  # 3) PgBouncer (커넥션 풀러)
-  #    - 설정/계정은 infra/pgbouncer/* 에서 주입
-  # ───────────────────────────────────────────────────────
   pgbouncer:
     image: edoburu/pgbouncer:1.18.0
     container_name: babchu_pgbouncer
@@ -66,14 +43,6 @@ services:
       - ./infra/pgbouncer/users.txt:/etc/pgbouncer/userlist.txt:ro
     restart: unless-stopped
 
-  # ───────────────────────────────────────────────────────
-  # 4) App (FastAPI)
-  #    - 핵심: uvicorn 타깃을 `main:app`으로 사용 (import 경로 문제 해결)
-  #    - working_dir 명시: /app (소스 마운트 위치와 일치)
-  #    - DATABASE_URL: PgBouncer 경유 / MIGRATION_DATABASE_URL: DB 직결
-  #    - UID/GID 지정: 호스트 계정으로 프로세스 실행 → 권한/캐시 이슈 방지
-  #    - PYTHONDONTWRITEBYTECODE=1: 바이트코드 파일(.pyc) 생성 억제 → __pycache__ 최소화
-  # ───────────────────────────────────────────────────────
   app:
     build:
       context: .
@@ -81,25 +50,22 @@ services:
     container_name: babchu_app
     depends_on:
       - pgbouncer
-    working_dir: /app                       # ← 작업 디렉터리를 /app 으로 고정
-    user: "${UID:-1000}:${GID:-1000}"       # ← 호스트 UID/GID로 실행(권한 이슈 예방)
+    working_dir: /app
+    # 호스트 UID/GID 적용(권한 이슈 예방) — .env에 UID/GID 있어야 함
+    user: "${UID}:${GID}"
     environment:
-      # ⚠️ 콜론(:) 포함 DSN은 YAML에서 따옴표로 감싸는 게 안전
-      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@pgbouncer:6432/${POSTGRES_DB:-babchu_db}"
-      MIGRATION_DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-babchu}:${POSTGRES_PASSWORD:-babchu371634}@db:5432/${POSTGRES_DB:-babchu_db}"
+      # 모두 .env에서 주입 — 기본값(:-...) 제거
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:6432/${POSTGRES_DB}"
+      MIGRATION_DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
       REDIS_URL: "redis://redis:6379/0"
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      PYTHONDONTWRITEBYTECODE: "1"          # __pycache__ 최소화(선택)
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload   # ← 여기 중요!
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "${APP_PORT}:8000"
     volumes:
-      # 개발 중 핫리로드를 위해 소스 마운트
       - ./app:/app
     restart: unless-stopped
 
-# ─────────────────────────────────────────────────────────
-# 볼륨
-# ─────────────────────────────────────────────────────────
 volumes:
   db_data:
